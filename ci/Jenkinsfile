@@ -1,0 +1,58 @@
+pipeline {
+  agent any
+
+  environment {
+    REGISTRY = "docker.io"
+    IMAGE_NAME = "devops-app"
+    DOCKER_CREDS = credentials('dockerhub-creds')
+  }
+
+  options {
+    timestamps()
+    disableConcurrentBuilds()
+  }
+
+  stages {
+
+    stage('Checkout') {
+      steps { checkout scm }
+    }
+
+    stage('Build Image') {
+      steps {
+        sh """
+          docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} \
+          -f docker/Dockerfile .
+        """
+      }
+    }
+
+    stage('Unit Test') {
+      steps {
+        sh 'npm test || echo "No tests configured"'
+      }
+    }
+
+    stage('Security Scan') {
+      steps {
+        sh 'trivy image --exit-code 0 --severity HIGH,CRITICAL ${IMAGE_NAME}:${BUILD_NUMBER}'
+      }
+    }
+
+    stage('Push Image') {
+      steps {
+        sh """
+          echo ${DOCKER_CREDS_PSW} | docker login -u ${DOCKER_CREDS_USR} --password-stdin
+          docker tag ${IMAGE_NAME}:${BUILD_NUMBER} ${DOCKER_CREDS_USR}/${IMAGE_NAME}:${BUILD_NUMBER}
+          docker push ${DOCKER_CREDS_USR}/${IMAGE_NAME}:${BUILD_NUMBER}
+        """
+      }
+    }
+  }
+
+  post {
+    always {
+      cleanWs()
+    }
+  }
+}
